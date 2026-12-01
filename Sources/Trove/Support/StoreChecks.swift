@@ -20,6 +20,43 @@ enum StoreChecks {
             Store.shared.insert(item)
             return item
         }
+        if name == "pinboard-create" {
+            let fm = FileManager.default
+            let store = Store.shared
+            Preferences.shared.historyLimit = 0
+            let card = text("move this card")
+            _ = text("most recent")
+            _ = text("next most recent")
+            check("seed records are committed", store.save(immediately: true))
+            let primary = Store.root.appendingPathComponent("library.json")
+            let preserved = Store.root.appendingPathComponent("before-pinboard.json")
+            let bytes = try! Data(contentsOf: primary)
+            try! fm.moveItem(at: primary, to: preserved)
+            try! fm.createDirectory(at: primary, withIntermediateDirectories: false)
+            Preferences.shared.historyLimit = 1
+            let original = store.items
+            let failed = store.createPinboard(name: "must roll back", colorHex: "888888", containing: card.id)
+            check("failed board creation rolls back the move and pending retention",
+                  failed == nil && store.pinboards.isEmpty && store.items == original)
+            check("rollback preserves the original manifest and every payload",
+                  (try? Data(contentsOf: preserved)) == bytes && original.allSatisfy { !store.payloadData(for: $0).isEmpty })
+            try! fm.removeItem(at: primary)
+            try! fm.moveItem(at: preserved, to: primary)
+            let board = store.createPinboard(name: "saved board", colorHex: "888888", containing: card.id)
+            let data = try! Data(contentsOf: primary)
+            let manifest = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+            let cards = manifest["items"] as! [[String: Any]]
+            let boards = manifest["pinboards"] as! [[String: Any]]
+            check("retry persists board, membership and pending cap in one snapshot",
+                  board != nil && boards.count == 1 && boards[0]["id"] as? String == board?.id.uuidString &&
+                  cards.count == 2 && cards.contains { $0["id"] as? String == card.id.uuidString &&
+                      $0["pinboardID"] as? String == board?.id.uuidString && $0["pinned"] as? Bool == true })
+            check("missing source does not leave an empty board",
+                  store.createPinboard(name: "deleted", colorHex: "888888", containing: UUID()) == nil &&
+                  store.pinboards.count == 1 && (try? Data(contentsOf: primary)) == data)
+            print(failures == 0 ? "STORAGE CHECK OK" : "STORAGE FAILURES: \(failures)")
+            return failures == 0 ? 0 : 1
+        }
         if name == "pending-delete" {
             let store = Store.shared
             Preferences.shared.historyLimit = 0

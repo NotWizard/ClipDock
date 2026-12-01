@@ -451,6 +451,30 @@ final class Store: ObservableObject {
         return board
     }
 
+    /// Creates the board and optionally moves the initiating card in the same manifest commit.
+    func createPinboard(name: String, colorHex: String, containing itemID: UUID?) -> Pinboard? {
+        guard !isReadOnly else { return nil }
+        let index = itemID.flatMap { id in items.firstIndex { $0.id == id } }
+        guard itemID == nil || index != nil else { return nil }
+
+        let board = Pinboard(name: name, colorHex: colorHex, createdAt: Date())
+        let previousItems = items
+        let previousLimit = pendingHistoryLimit
+        pinboards.append(board)
+        if let index {
+            items[index].pinboardID = board.id
+            items[index].pinned = true
+            items[index].displayOrder = 0
+        }
+        guard save(immediately: true) else {
+            items = previousItems
+            pinboards.removeLast()
+            pendingHistoryLimit = previousLimit
+            return nil
+        }
+        return board
+    }
+
     func renamePinboard(_ id: UUID, name: String) {
         guard !isReadOnly, let index = pinboards.firstIndex(where: { $0.id == id }) else { return }
         pinboards[index].name = name

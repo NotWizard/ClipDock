@@ -406,6 +406,37 @@ enum SelfTest {
             check("visible selected items still support pinning", store.items.first(where: { $0.id == hidden.id })?.pinned == !hidden.pinned)
         }
 
+        // Card-menu creation owns the clicked card even if focus or selection changes.
+        if created.count >= 2 {
+            let source = created[1]
+            let previouslySelected = created[0]
+            model.selection = [previouslySelected]
+            model.panelPinboardRequest = NewPinboardRequest(itemID: source)
+            let previousBoard = store.items.first { $0.id == previouslySelected }?.pinboardID
+            let newBoard = model.panelPinboardRequest?.create(in: store, name: "  New snippets  ", colorHex: "34A853")
+            check("creating a pinboard from a card moves only the requested card",
+                  newBoard?.name == "New snippets" && newBoard != nil &&
+                  store.items.first { $0.id == source }?.pinboardID == newBoard?.id &&
+                  store.items.first { $0.id == previouslySelected }?.pinboardID == previousBoard)
+            if let newBoard { store.deletePinboard(newBoard.id) }
+
+            model.panelPinboardRequest = NewPinboardRequest(itemID: source)
+            model.showNewPinboard = false
+            model.showNewPinboard = true
+            let emptyBoard = model.panelPinboardRequest?.create(in: store, name: "Empty", colorHex: "34A853")
+            check("after cancelling a card request ordinary creation makes an empty board",
+                  emptyBoard != nil && store.count(in: emptyBoard?.id) == 0 &&
+                  store.items.first { $0.id == source }?.pinboardID == nil)
+            if let emptyBoard { store.deletePinboard(emptyBoard.id) }
+
+            let stale = NewPinboardRequest(itemID: source)
+            store.delete(ids: [source])
+            let boardCount = store.pinboards.count
+            check("a card removed while the sheet is open cannot create an orphan pinboard",
+                  stale.create(in: store, name: "Missing source", colorHex: "34A853") == nil &&
+                  store.pinboards.count == boardCount)
+        }
+
         // Cleanup.
         store.delete(ids: Set(created))
         store.deletePinboard(board.id)
@@ -774,6 +805,55 @@ enum SelfTest {
         guide?.performClose(nil)
         pump()
         check("closing onboarding completes it and opens clipboard", prefs.hasCompletedOnboarding && windows.onboardingWindow == nil && panel.isVisible)
+        let source = fixtureIDs[2]
+        model.selection = [fixtureIDs[1]]
+        model.panelPinboardRequest = NewPinboardRequest(itemID: source)
+        pump(0.5)
+        if let sheet = panel.attachedSheet {
+            func nameField(in view: NSView?) -> NSTextField? {
+                guard let view else { return nil }
+                if let field = view as? NSTextField, field.isEditable { return field }
+                return view.subviews.lazy.compactMap { nameField(in: $0) }.first
+            }
+            func createButton(in view: NSView?) -> NSButton? {
+                guard let view else { return nil }
+                if let button = view as? NSButton,
+                   button.keyEquivalent == "\r" || button.accessibilityLabel() == "创建" || button.title == "创建" { return button }
+                return view.subviews.lazy.compactMap { createButton(in: $0) }.first
+            }
+            if let field = nameField(in: sheet.contentView), sheet.makeFirstResponder(field),
+               let editor = field.currentEditor() as? NSTextView {
+                editor.insertText("Native card pinboard", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+                pump()
+                if let button = createButton(in: sheet.contentView), button.isEnabled {
+                    let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+                    let now = ProcessInfo.processInfo.systemUptime
+                    func mouse(_ type: NSEvent.EventType, at time: TimeInterval) -> NSEvent {
+                        NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: time,
+                                           windowNumber: sheet.windowNumber, context: nil, eventNumber: 1,
+                                           clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+                    }
+                    NSApp.postEvent(mouse(.leftMouseUp, at: now + 0.01), atStart: true)
+                    sheet.sendEvent(mouse(.leftMouseDown, at: now))
+                    if let up = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) {
+                        sheet.sendEvent(up)
+                    }
+                } else { print("INFO create button missing or disabled") }
+                pump(0.5)
+            }
+            let created = store.pinboards.first { $0.name == "Native card pinboard" }
+            check("native pinboard sheet confirms the initiating card and opens its board",
+                  created != nil && panel.attachedSheet == nil && model.destination.pinboardID == created?.id &&
+                  model.items.map(\.id) == [source])
+        } else { check("card request opens a native sheet on the quick panel", false) }
+        model.showNewPinboard = false
+        pump()
+        _ = windows.handlePanelEvent(key(45, flags: [.command, .shift]))
+        pump(0.5)
+        check("keyboard creation opens a fresh empty-board sheet on the panel",
+              panel.attachedSheet != nil && model.showNewPinboard && model.panelPinboardRequest?.itemID == nil)
+        model.showNewPinboard = false
+        pump()
         windows.hideAll()
         print(failures == 0 ? "PANEL CHECK OK" : "PANEL CHECK FAILURES: \(failures)")
         return failures == 0 ? 0 : 1

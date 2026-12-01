@@ -37,11 +37,8 @@ struct QuickPasteView: View {
                     .accessibilityLabel(feedback)
             }
         }
-        .sheet(isPresented: $model.showNewPinboard) {
-            NewPinboardSheet(store: store) { board in
-                model.selectDestination(.pinboard(board.id))
-                model.showNewPinboard = false
-            }
+        .sheet(item: $model.panelPinboardRequest) { request in
+            NewPinboardSheet(store: store, request: request) { model.selectDestination(.pinboard($0.id)) }
         }
         .onChange(of: model.query) { _, _ in
             model.previewID = nil
@@ -210,6 +207,7 @@ struct QuickPasteView: View {
                             }
                             .contextMenu {
                                 ItemContextMenu(item: item, model: model, store: store,
+                                                onNewPinboard: { model.panelPinboardRequest = NewPinboardRequest(itemID: item.id) },
                                                 onPreview: { showPreview(item, editing: false) },
                                                 onEdit: { showPreview(item, editing: true) })
                             }

@@ -38,7 +38,11 @@ final class MainViewModel: ObservableObject {
     @Published var previewEditing = false
     @Published var showNumberHints = false
     @Published var plainTextMode = false
-    @Published var showNewPinboard = false
+    @Published var panelPinboardRequest: NewPinboardRequest?
+    var showNewPinboard: Bool {
+        get { panelPinboardRequest != nil }
+        set { panelPinboardRequest = newValue ? NewPinboardRequest() : nil }
+    }
     @Published var searchFocusRequest = 0
     @Published var feedback: String?
 
@@ -204,10 +208,11 @@ struct MainWindowView: View {
     @ObservedObject var model: MainViewModel
 
     @FocusState private var searchFocused: Bool
+    @LocalState private var pinboardRequest: NewPinboardRequest?
 
     var body: some View {
         HStack(spacing: 0) {
-            SidebarView(store: store, prefs: prefs, model: model)
+            SidebarView(store: store, prefs: prefs, model: model, onNewPinboard: { pinboardRequest = NewPinboardRequest() })
                 .frame(width: Theme.sidebarWidth)
 
             Divider()
@@ -225,6 +230,9 @@ struct MainWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.windowBackground)
+        }
+        .sheet(item: $pinboardRequest) { request in
+            NewPinboardSheet(store: store, request: request) { model.selectDestination(.pinboard($0.id)) }
         }
         .frame(minWidth: 900, minHeight: 560)
         .disabled(store.isReadOnly)
@@ -377,7 +385,8 @@ struct MainWindowView: View {
                                 model.toggleSelection(item.id, extending: extending)
                             }
                             .contextMenu {
-                                ItemContextMenu(item: item, model: model, store: store)
+                                ItemContextMenu(item: item, model: model, store: store,
+                                                onNewPinboard: { pinboardRequest = NewPinboardRequest(itemID: item.id) })
                             }
                             .onDrag {
                                 Paster.shared.itemProvider(for: item)
@@ -399,7 +408,8 @@ struct MainWindowView: View {
                                 model.toggleSelection(item.id, extending: extending)
                             }
                             .contextMenu {
-                                ItemContextMenu(item: item, model: model, store: store)
+                                ItemContextMenu(item: item, model: model, store: store,
+                                                onNewPinboard: { pinboardRequest = NewPinboardRequest(itemID: item.id) })
                             }
                             .onDrag { Paster.shared.itemProvider(for: item) }
                     }
@@ -460,7 +470,7 @@ struct SidebarView: View {
     @ObservedObject var prefs: Preferences
     @ObservedObject var model: MainViewModel
     @ObservedObject private var updates = UpdateChecker.shared
-    @LocalState private var newBoardSheet = false
+    let onNewPinboard: () -> Void
     @LocalState private var dropTarget: UUID?
 
     var body: some View {
@@ -494,9 +504,7 @@ struct SidebarView: View {
                             .tracking(0.8)
                             .foregroundStyle(.tertiary)
                         Spacer()
-                        Button {
-                            newBoardSheet = true
-                        } label: {
+                        Button(action: onNewPinboard) {
                             Image(systemName: "plus")
                                 .font(.system(size: 10, weight: .semibold))
                         }
@@ -608,12 +616,6 @@ struct SidebarView: View {
             .padding(.vertical, 9)
         }
         .background(.thinMaterial)
-        .sheet(isPresented: $newBoardSheet) {
-            NewPinboardSheet(store: store) { board in
-                model.selectDestination(.pinboard(board.id))
-                newBoardSheet = false
-            }
-        }
     }
 
     private func handleDrop(_ providers: [NSItemProvider], into board: UUID) -> Bool {
@@ -739,6 +741,7 @@ struct ItemContextMenu: View {
     let item: ClipItem
     @ObservedObject var model: MainViewModel
     @ObservedObject var store: Store
+    var onNewPinboard: () -> Void
     var onPreview: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
 
@@ -780,11 +783,7 @@ struct ItemContextMenu: View {
                 }
             }
             Divider()
-            Button("创建 Pinboard…") {
-                model.selection = [item.id]
-                TroveWindows.shared.showQuickPaste()
-                model.showNewPinboard = true
-            }
+            Button("创建 Pinboard…", action: onNewPinboard)
         }
         if !item.filePaths.isEmpty || item.imageURL != nil {
             Button("在访达中显示") {
@@ -901,8 +900,27 @@ struct FilterPopover: View {
 
 // MARK: - New pinboard sheet
 
+/// Captures the card that opened the menu even if the window's selection later changes.
+struct NewPinboardRequest: Identifiable {
+    let id = UUID()
+    var itemID: UUID?
+
+    @MainActor
+    func sourceExists(in store: Store) -> Bool {
+        itemID.map { source in store.items.contains { $0.id == source } } ?? true
+    }
+
+    @MainActor
+    func create(in store: Store, name: String, colorHex: String) -> Pinboard? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        return store.createPinboard(name: name, colorHex: colorHex, containing: itemID)
+    }
+}
+
 struct NewPinboardSheet: View {
     @ObservedObject var store: Store
+    var request: NewPinboardRequest
     var onCreate: (Pinboard) -> Void
 
     @LocalState private var name = ""
@@ -933,16 +951,24 @@ struct NewPinboardSheet: View {
                 }
             }
 
+            if !request.sourceExists(in: store) {
+                Text("这张卡片已被移除。请取消并选择其他卡片。")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if let notice = store.notice {
+                Text(notice).font(.callout).foregroundStyle(.secondary)
+            }
+
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("创建") {
-                    let board = store.createPinboard(name: name.isEmpty ? "Pinboard" : name, colorHex: color)
+                    guard let board = request.create(in: store, name: name, colorHex: color) else { return }
                     onCreate(board)
+                    dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isReadOnly || !request.sourceExists(in: store))
             }
         }
         .padding(18)
