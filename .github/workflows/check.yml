@@ -1,0 +1,12 @@
+name: macOS regression tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./Scripts/build.sh
+      - run: ./Scripts/check-core.sh
