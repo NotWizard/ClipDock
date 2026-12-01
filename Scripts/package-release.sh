@@ -13,11 +13,12 @@ VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resourc
 ARCH=$(uname -m)
 ARCHIVE_NAME="$APP_NAME-$VERSION-macos-$ARCH.zip"
 ARCHIVE="build/$ARCHIVE_NAME"
-ditto -c -k --sequesterRsrc --keepParent "build/$APP_NAME.app" "$ARCHIVE"
 REPOSITORY=$(/usr/libexec/PlistBuddy -c 'Print :GitHubRepository' Resources/Info.plist)
 CAST_DIR=$(mktemp -d "$ROOT/build/appcast.XXXXXX")
 trap 'rm -rf "$CAST_DIR"' EXIT
-cp "$ARCHIVE" "$CAST_DIR/"
+ditto -c -k --sequesterRsrc --keepParent "build/$APP_NAME.app" "$CAST_DIR/$ARCHIVE_NAME"
+# Keep earlier items in the feed while preparing the new release in isolation.
+if [[ -f build/appcast.xml ]]; then cp build/appcast.xml "$CAST_DIR/appcast.xml"; fi
 python3 - "$VERSION" "$CAST_DIR/${ARCHIVE_NAME%.zip}.txt" <<'PY'
 from pathlib import Path
 import sys
@@ -31,8 +32,11 @@ PY
 "$ROOT/.build/artifacts/sparkle/Sparkle/bin/generate_appcast" \
   --ed-key-file "$UPDATE_KEY" --maximum-deltas 0 --embed-release-notes \
   --download-url-prefix "https://github.com/$REPOSITORY/releases/download/v$VERSION/" \
-  -o "$ROOT/build/appcast.xml" "$CAST_DIR"
-"$ROOT/.build/artifacts/sparkle/Sparkle/bin/sign_update" --ed-key-file "$UPDATE_KEY" --verify "$ROOT/build/appcast.xml"
+  -o "$CAST_DIR/appcast.xml" "$CAST_DIR"
+"$ROOT/.build/artifacts/sparkle/Sparkle/bin/sign_update" --ed-key-file "$UPDATE_KEY" --verify "$CAST_DIR/appcast.xml"
+swift Scripts/verify-enclosure.swift Resources/Info.plist "$CAST_DIR/appcast.xml" "$CAST_DIR/$ARCHIVE_NAME"
+mv "$CAST_DIR/$ARCHIVE_NAME" "$ARCHIVE"
+mv "$CAST_DIR/appcast.xml" build/appcast.xml
 cd "$ROOT/build"
 shasum -a 256 "$ARCHIVE_NAME" > "$ARCHIVE_NAME.sha256"
 echo "$ARCHIVE"
