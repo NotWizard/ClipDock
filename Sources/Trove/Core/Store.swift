@@ -259,7 +259,7 @@ final class Store: ObservableObject {
     /// capture was new — callers must use this id for follow-up work (OCR,
     /// link previews) because deduplication can discard the incoming id.
     @discardableResult
-    func insert(_ item: ClipItem) -> (id: UUID, inserted: Bool) {
+    func insert(_ item: ClipItem, prepareNew: (inout ClipItem) -> Void = { _ in }) -> (id: UUID, inserted: Bool) {
         guard !isReadOnly else { return (item.id, false) }
         if let existing = items.first(where: { $0.checksum == item.checksum && $0.pinboardID == nil }) {
             if item.id != existing.id {
@@ -268,7 +268,9 @@ final class Store: ObservableObject {
             moveToTop(existing.id)
             return (existing.id, false)
         }
-        items.insert(item, at: 0)
+        var newItem = item
+        prepareNew(&newItem)
+        items.insert(newItem, at: 0)
         applyHistoryLimit()
         save()
         return (item.id, true)

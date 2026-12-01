@@ -124,38 +124,38 @@ final class ClipboardMonitor: ObservableObject {
         refreshSource()
         if let bundleID = currentSource.bundleID, prefs.ignoredBundleIDs.contains(bundleID) { return }
 
-        guard let captured = capture(from: pasteboard, items: items) else { return }
-
-        var item = ClipItem()
-        item.kind = captured.kind
-        item.sourceBundleID = currentSource.bundleID
-        item.sourceName = currentSource.name
-        item.text = captured.text
-        item.urlString = captured.urlString
-        item.colorHex = captured.colorHex
-        item.colorComponents = captured.colorComponents
-        item.filePaths = captured.filePaths
-        item.checksum = captured.checksum
-        item.title = captured.title
-        item.searchText = captured.searchText
-        item.payloads = store.storePayloads(for: item.id, captured: captured.payloads)
-
-        if let imageData = captured.imageData {
-            item.imageName = store.storeImage(for: item.id, data: imageData)
-            item.imagePixelSize = captured.imagePixelSize
+        let payloads = rawPayloads(from: items)
+        guard !payloads.isEmpty else { return }
+        var candidate = ClipItem()
+        candidate.checksum = Self.checksum(payloads)
+        var imageData: Data?
+        let stored = store.insert(candidate) { item in
+            let captured = capture(from: pasteboard, items: items, payloads: payloads)
+            item.kind = captured.kind
+            item.sourceBundleID = currentSource.bundleID
+            item.sourceName = currentSource.name
+            item.text = captured.text
+            item.urlString = captured.urlString
+            item.colorHex = captured.colorHex
+            item.colorComponents = captured.colorComponents
+            item.filePaths = captured.filePaths
+            item.title = captured.title
+            item.searchText = captured.searchText
+            item.payloads = store.storePayloads(for: item.id, captured: payloads)
+            imageData = captured.imageData
+            if let imageData {
+                item.imageName = store.storeImage(for: item.id, data: imageData)
+                item.imagePixelSize = captured.imagePixelSize
+            }
         }
-
-        let stored = store.insert(item)
-        if let actual = store.items.first(where: { $0.id == stored.id }) { onCapture?(actual) }
-        // A duplicate capture is discarded; enrichment must target the item that
-        // actually lives in the library.
+        guard let item = store.items.first(where: { $0.id == stored.id }) else { return }
+        onCapture?(item)
         guard stored.inserted else { return }
-
-        if item.kind == .image, let data = captured.imageData {
-            Task { await OCRService.shared.recognize(imageData: data, itemID: stored.id) }
+        if item.kind == .image, let imageData {
+            Task { await OCRService.shared.recognize(imageData: imageData, itemID: item.id) }
         }
-        if item.kind == .link, prefs.generateLinkPreviews, let urlString = captured.urlString {
-            Task { await LinkPreviewService.shared.enrich(urlString: urlString, itemID: stored.id) }
+        if item.kind == .link, prefs.generateLinkPreviews, let urlString = item.urlString {
+            Task { await LinkPreviewService.shared.enrich(urlString: urlString, itemID: item.id) }
         }
     }
 
@@ -163,7 +163,6 @@ final class ClipboardMonitor: ObservableObject {
 
     private struct Captured {
         var kind: ItemKind
-        var payloads: [(type: String, data: Data, index: Int)]
         var text: String?
         var urlString: String?
         var colorHex: String?
@@ -171,12 +170,11 @@ final class ClipboardMonitor: ObservableObject {
         var filePaths: [String]
         var imageData: Data?
         var imagePixelSize: [Int]?
-        var checksum: String
         var title: String
         var searchText: String
     }
 
-    private func capture(from pasteboard: NSPasteboard, items: [NSPasteboardItem]) -> Captured? {
+    private func rawPayloads(from items: [NSPasteboardItem]) -> [(type: String, data: Data, index: Int)] {
         // 1. Raw flavours for faithful playback.
         var payloads: [(type: String, data: Data, index: Int)] = []
         var totalBytes = 0
@@ -190,9 +188,11 @@ final class ClipboardMonitor: ObservableObject {
                 payloads.append((type.rawValue, data, itemIndex))
             }
         }
-        guard !payloads.isEmpty else { return nil }
+        return payloads
+    }
 
-        let checksum = ClipboardMonitor.checksum(payloads)
+    private func capture(from pasteboard: NSPasteboard, items: [NSPasteboardItem],
+                         payloads: [(type: String, data: Data, index: Int)]) -> Captured {
 
         // 2. Text.
         let plainText = pasteboard.string(forType: .string)
@@ -287,7 +287,6 @@ final class ClipboardMonitor: ObservableObject {
 
         return Captured(
             kind: kind,
-            payloads: payloads,
             text: plainText,
             urlString: urlString,
             colorHex: colorHex,
@@ -295,7 +294,6 @@ final class ClipboardMonitor: ObservableObject {
             filePaths: filePaths,
             imageData: imageData,
             imagePixelSize: imagePixelSize,
-            checksum: checksum,
             title: title,
             searchText: searchText
         )
