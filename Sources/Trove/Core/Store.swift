@@ -41,10 +41,26 @@ final class Store: ObservableObject {
 
     private var saveWorkItem: DispatchWorkItem?
 
+    private enum ManifestError: Error { case unsupportedVersion }
+
     private struct Manifest: Codable {
-        var version: Int = 1
+        let version: Int
         var pinboards: [Pinboard]
         var items: [ClipItem]
+
+        init(pinboards: [Pinboard], items: [ClipItem]) {
+            version = 1
+            self.pinboards = pinboards
+            self.items = items
+        }
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            version = try fields.decode(Int.self, forKey: .version)
+            guard version == 1 else { throw ManifestError.unsupportedVersion }
+            pinboards = try fields.decode([Pinboard].self, forKey: .pinboards)
+            items = try fields.decode([ClipItem].self, forKey: .items)
+        }
     }
 
     // MARK: Init
@@ -52,7 +68,6 @@ final class Store: ObservableObject {
     private init() {
         try? FileManager.default.createDirectory(at: Store.itemsDirectory, withIntermediateDirectories: true)
         load()
-        if !isReadOnly { cleanupUnreferenced() }
         historyLimitObserver = Preferences.shared.$historyLimit.dropFirst().removeDuplicates().sink { [weak self] limit in
             self?.applyHistoryLimit(limit)
         }
@@ -81,34 +96,46 @@ final class Store: ObservableObject {
             }
             return
         }
+        let backup: Manifest?
+        do {
+            backup = backupExists ? try Self.decode(Data(contentsOf: Self.backupURL)) : nil
+        } catch ManifestError.unsupportedVersion {
+            isReadOnly = true
+            notice = "备份资料库版本不受支持，请使用兼容版本的 ClipDock 打开。原文件已保留。"
+            return
+        } catch {
+            backup = nil
+        }
         var original: Data?
         do {
             if primaryExists {
                 let data = try Data(contentsOf: Self.manifestURL)
                 original = data
                 let manifest = try Self.decode(data)
-                guard manifest.version == 1 else {
-                    isReadOnly = true
-                    notice = "资料库版本较新，请使用较新版本的 ClipDock 打开。原文件已保留。"
-                    return
-                }
                 items = manifest.items
                 pinboards = manifest.pinboards
+                if !backupExists || backup != nil {
+                    let referenced = Set(items.map(\.id)).union(backup?.items.map(\.id) ?? [])
+                    cleanupUnreferenced(keeping: referenced)
+                }
                 return
             }
+        } catch ManifestError.unsupportedVersion {
+            isReadOnly = true
+            notice = "资料库版本不受支持，请使用兼容版本的 ClipDock 打开。原文件已保留。"
+            return
         } catch {
             // An unreadable file must not be replaced, even if a backup exists.
             if original == nil { isReadOnly = true; notice = "无法读取资料库，已暂停写入。请检查访问权限后重新读取。"; return }
         }
         do {
-            let manifest = try Self.decode(Data(contentsOf: Self.backupURL))
-            guard manifest.version == 1 else { throw CocoaError(.fileReadCorruptFile) }
+            guard let backup else { throw CocoaError(.fileReadCorruptFile) }
             if let original {
                 let preserved = Self.root.appendingPathComponent("library-corrupt-\(UUID().uuidString).json")
                 try original.write(to: preserved, options: .atomic)
             }
-            items = manifest.items
-            pinboards = manifest.pinboards
+            items = backup.items
+            pinboards = backup.pinboards
             notice = "已从备份恢复资料库，原有文件已保留以便进一步恢复。"
         } catch {
             isReadOnly = true
@@ -386,16 +413,20 @@ final class Store: ObservableObject {
     private func cleanupUnreferenced() {
         guard !isReadOnly,
               let data = try? Data(contentsOf: Self.manifestURL),
-              let primary = try? Self.decode(data), primary.version == 1,
-              let rootFiles = try? FileManager.default.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil) else { return }
+              let primary = try? Self.decode(data) else { return }
+        var referenced = Set(primary.items.map(\.id)).union(items.map(\.id))
+        if FileManager.default.fileExists(atPath: Self.backupURL.path) {
+            guard let data = try? Data(contentsOf: Self.backupURL), let backup = try? Self.decode(data) else { return }
+            referenced.formUnion(backup.items.map(\.id))
+        }
+        cleanupUnreferenced(keeping: referenced)
+    }
+
+    private func cleanupUnreferenced(keeping referenced: Set<UUID>) {
+        guard let rootFiles = try? FileManager.default.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil) else { return }
         if rootFiles.contains(where: { $0.lastPathComponent.hasPrefix("library-corrupt-") }) {
             if notice == nil { notice = "资料库中有恢复保留文件，已暂缓自动清理。可打开资料库位置检查。" }
             return
-        }
-        var referenced = Set(primary.items.map(\.id)).union(items.map(\.id))
-        if FileManager.default.fileExists(atPath: Self.backupURL.path) {
-            guard let data = try? Data(contentsOf: Self.backupURL), let backup = try? Self.decode(data), backup.version == 1 else { return }
-            referenced.formUnion(backup.items.map(\.id))
         }
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
         guard let directories = try? FileManager.default.contentsOfDirectory(at: Self.itemsDirectory, includingPropertiesForKeys: Array(keys)) else { return }

@@ -161,7 +161,51 @@ enum StoreChecks {
             print(failures == 0 ? "STORAGE CHECK OK" : "STORAGE FAILURES: \(failures)")
             return failures == 0 ? 0 : 1
         }
-        let recoveryCases = ["corrupt", "backup-recovery", "missing-primary", "unreadable", "future-version"]
+        if name == "future-version" {
+            let fm = FileManager.default
+            let primary = Store.root.appendingPathComponent("library.json")
+            let backup = Store.root.appendingPathComponent("library-backup.json")
+            let directory = Store.itemsDirectory.appendingPathComponent(UUID().uuidString)
+            let payload = directory.appendingPathComponent("attachment.bin")
+            try! fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            try! Data([42]).write(to: payload)
+            let healthy = Data(#"{"version":1,"items":[],"pinboards":[]}"#.utf8)
+            // The new record format cannot be decoded by the v1 ClipItem model.
+            let future = Data(#"{"version":2,"items":[{"kind":"attachment"}]}"#.utf8)
+            let broken = Data("{broken".utf8)
+            let cases: [(String, Data?, Data?)] = [
+                ("future primary, valid backup", future, healthy),
+                ("future primary alone", future, nil),
+                ("valid primary, future backup", healthy, future),
+                ("corrupt primary, future backup", broken, future),
+                ("future backup alone", nil, future),
+                ("both future", future, future)
+            ]
+            for (label, primaryData, backupData) in cases {
+                for (url, data) in [(primary, primaryData), (backup, backupData)] {
+                    if let data { try! data.write(to: url) }
+                    else if fm.fileExists(atPath: url.path) { try! fm.removeItem(at: url) }
+                }
+                let store = Store.shared
+                store.reload()
+                check("\(label): protected mode survives reload", store.isReadOnly && store.notice != nil)
+                let incoming = ClipItem()
+                check("\(label): capture and cleanup are refused",
+                      !store.insert(incoming).inserted && !store.eraseHistory(keepingPinned: false))
+                check("\(label): writes cannot change either manifest", !store.save(immediately: true)
+                      && (try? Data(contentsOf: primary)) == primaryData && (try? Data(contentsOf: backup)) == backupData)
+                let files = try! fm.contentsOfDirectory(atPath: Store.root.path)
+                check("\(label): no corruption copy or payload loss",
+                      !files.contains(where: { $0.hasPrefix("library-corrupt-") }) && (try? Data(contentsOf: payload)) == Data([42]))
+            }
+            try! healthy.write(to: primary)
+            try! healthy.write(to: backup)
+            Store.shared.reload()
+            check("repaired manifests can be reopened and saved", !Store.shared.isReadOnly && Store.shared.save(immediately: true))
+            print(failures == 0 ? "STORAGE CHECK OK" : "STORAGE FAILURES: \(failures)")
+            return failures == 0 ? 0 : 1
+        }
+        let recoveryCases = ["corrupt", "backup-recovery", "missing-primary", "unreadable"]
         if recoveryCases.contains(name) {
             let fm = FileManager.default
             try! fm.createDirectory(at: Store.root, withIntermediateDirectories: true)
@@ -172,17 +216,16 @@ enum StoreChecks {
             fixture.title = "recovered record"; fixture.text = fixture.title
             let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
             let record = try! JSONSerialization.jsonObject(with: encoder.encode(fixture))
-            func snapshot(_ version: Int = 1) -> Data {
-                try! JSONSerialization.data(withJSONObject: ["version": version, "pinboards": [], "items": [record]])
+            func snapshot() -> Data {
+                try! JSONSerialization.data(withJSONObject: ["version": 1, "pinboards": [], "items": [record]])
             }
             switch name {
             case "corrupt": try! bad.write(to: primary)
             case "backup-recovery": try! bad.write(to: primary); try! snapshot().write(to: backup)
             case "missing-primary": try! snapshot().write(to: backup)
             case "unreadable": try! fm.createDirectory(at: primary, withIntermediateDirectories: false)
-            default: try! snapshot(2).write(to: primary); try! snapshot().write(to: backup)
+            default: break
             }
-            let originalBytes = try? Data(contentsOf: primary)
             let store = Store.shared
             if ["backup-recovery", "missing-primary"].contains(name) {
                 check("valid backup restores existing record", !store.isReadOnly && store.items.first?.id == fixture.id)
@@ -205,8 +248,6 @@ enum StoreChecks {
                     try! snapshot().write(to: primary)
                     store.reload()
                     check("retry reopens a manually repaired library", !store.isReadOnly && store.items.first?.id == fixture.id)
-                } else if name == "future-version" {
-                    check("newer schema cannot be downgraded by a backup", (try? Data(contentsOf: primary)) == originalBytes)
                 } else {
                     var directory: ObjCBool = false
                     check("unreadable original is preserved", fm.fileExists(atPath: primary.path, isDirectory: &directory) && directory.boolValue)
