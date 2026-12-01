@@ -87,11 +87,6 @@ final class TroveApp {
             .dropFirst()
             .sink { [weak self] _ in self?.applyLoginItem() }
             .store(in: &cancellables)
-
-        monitor.$isPaused
-            .dropFirst()
-            .sink { _ in StatusBarController.shared.refresh() }
-            .store(in: &cancellables)
     }
 
     private func applyLoginItem() {
@@ -136,12 +131,10 @@ final class TroveApp {
 
     func pauseCapture(_ interval: TimeInterval?) {
         monitor.pause(for: interval)
-        StatusBarController.shared.refresh()
     }
 
     func resumeCapture() {
         monitor.resume()
-        StatusBarController.shared.refresh()
     }
 
     var isPaused: Bool { monitor.isPaused }

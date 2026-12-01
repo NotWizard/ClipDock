@@ -723,15 +723,11 @@ enum SelfTest {
         } else { check("reopened panel retains its native search field", false) }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         capture(panel, to: directory.appendingPathComponent("panel-native.png"))
-        let geometry: [String: Any] = ["frame": NSStringFromRect(panel.frame), "keyWindow": panel.isKeyWindow,
+        var geometry: [String: Any] = ["frame": NSStringFromRect(panel.frame), "keyWindow": panel.isKeyWindow,
                                        "screenFrame": NSStringFromRect(panel.screen?.frame ?? .zero),
                                        "visibleFrame": NSStringFromRect(panel.screen?.visibleFrame ?? .zero),
                                        "windowLevel": panel.level.rawValue, "dockWindowLevel": CGWindowLevelForKey(.dockWindow),
-                                       "nonactivating": panel.styleMask.contains(.nonactivatingPanel),
-                                       "failures": failures]
-        if let data = try? JSONSerialization.data(withJSONObject: geometry, options: [.prettyPrinted, .sortedKeys]) {
-            try? data.write(to: directory.appendingPathComponent("panel-check.json"))
-        }
+                                       "nonactivating": panel.styleMask.contains(.nonactivatingPanel)]
         if let older = store.items.first(where: { $0.id == fixtureIDs[0] }) {
             model.selection = [older.id]
             let order = store.items.map(\.id)
@@ -855,6 +851,42 @@ enum SelfTest {
         model.showNewPinboard = false
         pump()
         windows.hideAll()
+        windows.showMainWindow()
+        model.feedback = nil
+        pump()
+        let status = StatusBarController.shared.install()
+        let monitor = TroveApp.shared.monitor
+        let activeIcon = status.button?.image?.tiffRepresentation
+        func managerFooter(_ phase: String) -> Data? {
+            guard let content = windows.mainWindow?.contentView else { return nil }
+            let footer = NSRect(x: Theme.sidebarWidth + 8, y: content.isFlipped ? content.bounds.maxY - 24 : 0,
+                                width: 215, height: 24)
+            guard let bitmap = content.bitmapImageRepForCachingDisplay(in: footer) else { return nil }
+            content.cacheDisplay(in: footer, to: bitmap)
+            let image = bitmap.representation(using: .png, properties: [:])
+            try? image?.write(to: directory.appendingPathComponent("manager-capture-\(phase).png"))
+            return image
+        }
+        let activeFooter = managerFooter("active")
+        TroveApp.shared.pauseCapture(60)
+        pump()
+        let pausedFooter = managerFooter("paused")
+        let pausedIcon = status.button?.image?.tiffRepresentation
+        check("pausing changes the rendered manager status and menu bar icon",
+              activeFooter != nil && pausedFooter != nil && pausedFooter != activeFooter &&
+              pausedIcon != nil && activeIcon != nil && pausedIcon != activeIcon)
+        monitor.pause(for: -1)
+        monitor.clearExpiredPause()
+        pump()
+        check("timed resume restores the rendered manager status and menu bar icon",
+              activeFooter != nil && managerFooter("resumed") == activeFooter &&
+              activeIcon != nil && status.button?.image?.tiffRepresentation == activeIcon)
+        StatusBarController.shared.setVisible(false)
+        windows.hideAll()
+        geometry["failures"] = failures
+        if let data = try? JSONSerialization.data(withJSONObject: geometry, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: directory.appendingPathComponent("panel-check.json"))
+        }
         print(failures == 0 ? "PANEL CHECK OK" : "PANEL CHECK FAILURES: \(failures)")
         return failures == 0 ? 0 : 1
     }

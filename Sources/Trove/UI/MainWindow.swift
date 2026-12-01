@@ -207,6 +207,7 @@ struct MainWindowView: View {
     @ObservedObject var prefs: Preferences
     @ObservedObject var model: MainViewModel
 
+    @ObservedObject private var monitor = TroveApp.shared.monitor
     @FocusState private var searchFocused: Bool
     @LocalState private var pinboardRequest: NewPinboardRequest?
 
@@ -426,7 +427,7 @@ struct MainWindowView: View {
         HStack(spacing: 10) {
             if let feedback = model.feedback {
                 Text(feedback).foregroundStyle(.primary)
-            } else if TroveApp.shared.monitor.isPaused {
+            } else if monitor.isPaused {
                 Image(systemName: "pause.circle.fill")
                     .foregroundStyle(.orange)
                 Text(pauseLabel)
@@ -454,7 +455,7 @@ struct MainWindowView: View {
     }
 
     private var pauseLabel: String {
-        if let until = TroveApp.shared.monitor.pausedUntil {
+        if let until = monitor.pausedUntil {
             let formatter = DateFormatter()
             formatter.timeStyle = .short
             return "Paused until \(formatter.string(from: until))"

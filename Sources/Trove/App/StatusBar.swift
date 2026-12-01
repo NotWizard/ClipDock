@@ -1,17 +1,22 @@
 import AppKit
+import Combine
 
 @MainActor
 final class StatusBarController: NSObject, NSMenuDelegate {
     static let shared = StatusBarController()
 
     private var statusItem: NSStatusItem?
+    private var pauseObservation: AnyCancellable?
     private let contextMenu = NSMenu()
 
-    func install() {
-        guard statusItem == nil else { return }
+    @discardableResult
+    func install() -> NSStatusItem {
+        if let statusItem { return statusItem }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            button.image = TroveBrand.statusIcon()
+            pauseObservation = TroveApp.shared.monitor.$isPaused.removeDuplicates().sink { [weak button] paused in
+                button?.image = TroveBrand.statusIcon(paused: paused)
+            }
             button.toolTip = "\(AppIdentity.name) — 剪贴板历史（右键显示菜单）"
             button.target = self
             button.action = #selector(statusClicked(_:))
@@ -20,6 +25,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         contextMenu.delegate = self
         statusItem = item
         setVisible(Preferences.shared.showMenuBarIcon)
+        return item
     }
 
     func setVisible(_ visible: Bool) {
@@ -29,11 +35,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         } else {
             statusItem?.isVisible = false
         }
-    }
-
-    func refresh() {
-        statusItem?.button?.image = TroveBrand.statusIcon(paused: TroveApp.shared.isPaused)
-        rebuildMenu()
     }
 
     func menuWillOpen(_ menu: NSMenu) {
