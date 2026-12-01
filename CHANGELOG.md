@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- 在快捷面板或管理窗口右键卡片，选择「固定到 → 创建 Pinboard」即可新建分类并放入该卡片。保存失败时可保留输入重试。用加号创建空分类仍然可用。
+- 重复复制同一份内容时，直接将已有历史提到顶部，省去图片预览转换和重复的磁盘写入。
+- 打开比当前应用更新的资料库或备份时，自动保护原文件，避免旧版误用备份覆盖资料。
+- 暂停记录和定时恢复时，管理窗口与菜单栏图标同步显示当前状态。
+- 新增 macOS 自动回归。发布工具现在用应用内置公钥核验安装包，确保已安装的客户端能够验证更新。
+
 ## 1.2.9
 
 - Protect individually pinned entries from history limits, and apply retention changes immediately, on startup, and when pins or Pinboards return content to ordinary history.
