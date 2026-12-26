@@ -9,6 +9,7 @@ app=build/ClipDock.app/Contents/MacOS/Trove
 "$app" --check-ocr
 for scenario in retention dynamic-limit pending-delete corrupt backup-recovery missing-primary \
     unreadable future-version delete-failure erase-failure trim-failure backup-failure \
-    pinboard-create dedupe startup-cleanup missing-manifest recovery-cleanup; do
+    pinboard-create dedupe startup-cleanup missing-manifest recovery-cleanup \
+    matching-manifests distinct-manifests; do
     "$app" --check-store "$scenario"
 done

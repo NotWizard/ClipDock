@@ -135,6 +135,36 @@ enum StoreChecks {
             print(failures == 0 ? "STORAGE CHECK OK" : "STORAGE FAILURES: \(failures)")
             return failures == 0 ? 0 : 1
         }
+        if name == "matching-manifests" || name == "distinct-manifests" {
+            struct Snapshot: Encodable {
+                let version = 1
+                let pinboards: [Pinboard] = []
+                let items: [ClipItem]
+            }
+            let fm = FileManager.default
+            let primary = ClipItem()
+            let other = ClipItem()
+            let current = Store.itemsDirectory.appendingPathComponent(primary.id.uuidString)
+            let older = Store.itemsDirectory.appendingPathComponent(other.id.uuidString)
+            for directory in [current, older] {
+                try! fm.createDirectory(at: directory, withIntermediateDirectories: true)
+                try! Data([42]).write(to: directory.appendingPathComponent("attachment.bin"))
+            }
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try! encoder.encode(Snapshot(items: [primary]))
+            let distinct = name == "distinct-manifests"
+            let backup = distinct ? try! encoder.encode(Snapshot(items: [other])) : data
+            let backupURL = Store.root.appendingPathComponent("library-backup.json")
+            try! data.write(to: Store.root.appendingPathComponent("library.json"))
+            try! backup.write(to: backupURL)
+            let store = Store.shared
+            check("startup uses the primary snapshot", !store.isReadOnly && store.items.map(\.id) == [primary.id])
+            check("startup retains referenced files only", fm.fileExists(atPath: current.path) && fm.fileExists(atPath: older.path) == distinct)
+            check("startup does not rewrite the backup", (try? Data(contentsOf: backupURL)) == backup)
+            print(failures == 0 ? "STORAGE CHECK OK" : "STORAGE FAILURES: \(failures)")
+            return failures == 0 ? 0 : 1
+        }
         if ["startup-cleanup", "missing-manifest", "recovery-cleanup"].contains(name) {
             let fm = FileManager.default
             let orphanID = UUID()

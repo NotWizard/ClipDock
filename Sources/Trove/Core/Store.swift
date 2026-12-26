@@ -98,9 +98,23 @@ final class Store: ObservableObject {
             }
             return
         }
+        let original = primaryExists ? try? Data(contentsOf: Self.manifestURL, options: .mappedIfSafe) : nil
         let backup: Manifest?
         do {
-            backup = backupExists ? try Self.decode(Data(contentsOf: Self.backupURL)) : nil
+            if backupExists {
+                let data = try Data(contentsOf: Self.backupURL, options: .mappedIfSafe)
+                let manifest = try Self.decode(data)
+                // A successful save writes identical bytes. Decode and index that snapshot once.
+                if let original, original == data {
+                    items = manifest.items
+                    pinboards = manifest.pinboards
+                    cleanupUnreferenced(keeping: Set(items.lazy.map(\.id)))
+                    return
+                }
+                backup = manifest
+            } else {
+                backup = nil
+            }
         } catch ManifestError.unsupportedVersion {
             isReadOnly = true
             notice = "备份资料库版本不受支持，请使用兼容版本的 ClipDock 打开。原文件已保留。"
@@ -108,12 +122,15 @@ final class Store: ObservableObject {
         } catch {
             backup = nil
         }
-        var original: Data?
+        // An unreadable primary must not be replaced, even if a backup exists.
+        if primaryExists && original == nil {
+            isReadOnly = true
+            notice = "无法读取资料库，已暂停写入。请检查访问权限后重新读取。"
+            return
+        }
         do {
-            if primaryExists {
-                let data = try Data(contentsOf: Self.manifestURL)
-                original = data
-                let manifest = try Self.decode(data)
+            if let original {
+                let manifest = try Self.decode(original)
                 items = manifest.items
                 pinboards = manifest.pinboards
                 if !backupExists || backup != nil {
@@ -127,8 +144,7 @@ final class Store: ObservableObject {
             notice = "资料库版本不受支持，请使用兼容版本的 ClipDock 打开。原文件已保留。"
             return
         } catch {
-            // An unreadable file must not be replaced, even if a backup exists.
-            if original == nil { isReadOnly = true; notice = "无法读取资料库，已暂停写入。请检查访问权限后重新读取。"; return }
+            // Preserve the corrupt bytes below before restoring a verified backup.
         }
         do {
             guard let backup else { throw CocoaError(.fileReadCorruptFile) }
@@ -420,12 +436,16 @@ final class Store: ObservableObject {
     /// Only UUID directories unreferenced by both valid manifests are disposable.
     private func cleanupUnreferenced() {
         guard !isReadOnly,
-              let data = try? Data(contentsOf: Self.manifestURL),
+              let data = try? Data(contentsOf: Self.manifestURL, options: .mappedIfSafe),
               let primary = try? Self.decode(data) else { return }
-        var referenced = Set(primary.items.map(\.id)).union(items.map(\.id))
+        var referenced = Set(primary.items.lazy.map(\.id))
+        referenced.formUnion(items.lazy.map(\.id))
         if FileManager.default.fileExists(atPath: Self.backupURL.path) {
-            guard let data = try? Data(contentsOf: Self.backupURL), let backup = try? Self.decode(data) else { return }
-            referenced.formUnion(backup.items.map(\.id))
+            guard let bytes = try? Data(contentsOf: Self.backupURL, options: .mappedIfSafe) else { return }
+            if bytes != data {
+                guard let backup = try? Self.decode(bytes) else { return }
+                referenced.formUnion(backup.items.lazy.map(\.id))
+            }
         }
         cleanupUnreferenced(keeping: referenced)
     }
