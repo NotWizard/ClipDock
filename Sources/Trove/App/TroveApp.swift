@@ -23,9 +23,6 @@ final class TroveApp {
         Paster.shared.startTrackingTarget()
         // Capture source app tracking needs a frontmost app at all times.
         monitor.start()
-        monitor.onCapture = { [weak self] _ in
-            self?.stackModel.objectWillChange.send()
-        }
 
         wireHotKeys()
         observePreferences()

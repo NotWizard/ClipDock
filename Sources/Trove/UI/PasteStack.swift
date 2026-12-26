@@ -19,12 +19,28 @@ final class PasteStackModel: ObservableObject {
     }
 
     var items: [ClipItem] {
-        queue.compactMap { id in store.items.first(where: { $0.id == id }) }
+        let records = store.items
+        if queue.count <= 2 {
+            return queue.compactMap { id in records.first { $0.id == id } }
+        }
+        // Index positions for this read only. An old manifest can contain repeated IDs.
+        let positions = Dictionary(records.indices.lazy.map { (records[$0].id, $0) },
+                                   uniquingKeysWith: { first, _ in first })
+        return queue.compactMap { id in positions[id].map { records[$0] } }
     }
 
-    var isEmpty: Bool { items.isEmpty }
+    private var firstLiveItem: ClipItem? {
+        let records = store.items
+        for id in queue {
+            if let item = records.first(where: { $0.id == id }) { return item }
+        }
+        return nil
+    }
+
+    var isEmpty: Bool { queue.isEmpty || firstLiveItem == nil }
 
     private func reconcile() {
+        guard !queue.isEmpty else { return }
         let valid = Set(store.items.map(\.id))
         let retained = queue.filter { valid.contains($0) }
         if retained != queue { queue = retained }
@@ -55,7 +71,7 @@ final class PasteStackModel: ObservableObject {
     /// Pastes the head of the queue and advances.
     func pasteNext(hide: @escaping () -> Void) {
         reconcile()
-        guard let first = items.first else { return }
+        guard let first = firstLiveItem else { return }
         Paster.shared.rememberFrontmostTarget()
         let started = Paster.shared.paste(items: [first], hide: { done in
             hide()
@@ -71,7 +87,7 @@ final class PasteStackModel: ObservableObject {
 
     func copyNext() {
         reconcile()
-        guard let first = items.first else { return }
+        guard let first = firstLiveItem else { return }
         if Paster.shared.copy(items: [first]) {
             queue.removeAll { $0 == first.id }
             feedback = "已复制并移出队列"
@@ -87,13 +103,14 @@ struct PasteStackView: View {
     var close: () -> Void
 
     var body: some View {
+        let items = model.items
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "square.stack.3d.down.right.fill")
                     .foregroundStyle(Theme.accent)
                 Text("Paste Stack")
                     .font(.system(size: 13, weight: .semibold))
-                Text("\(model.items.count) queued")
+                Text("\(items.count) queued")
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
                 Spacer()
@@ -101,14 +118,14 @@ struct PasteStackView: View {
                     .buttonStyle(.plain)
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
-                    .disabled(model.isEmpty)
+                    .disabled(items.isEmpty)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
 
             Divider()
 
-            if model.isEmpty {
+            if items.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "square.stack.3d.down.right")
                         .font(.system(size: 26, weight: .light))
@@ -125,7 +142,7 @@ struct PasteStackView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
-                    ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         HStack(spacing: 8) {
                             Text("\(index + 1)")
                                 .font(.system(size: 9, weight: .bold, design: .rounded))
@@ -172,10 +189,10 @@ struct PasteStackView: View {
                         .font(.system(size: 11))
                 }
                 .keyboardShortcut(.return, modifiers: [])
-                .disabled(model.isEmpty)
+                .disabled(items.isEmpty)
 
                 Button("Copy next") { model.copyNext() }
-                    .disabled(model.isEmpty)
+                    .disabled(items.isEmpty)
 
                 Spacer()
                 Button("Done") { close() }
