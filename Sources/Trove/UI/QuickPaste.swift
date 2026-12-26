@@ -44,7 +44,10 @@ struct QuickPasteView: View {
             model.previewID = nil
             model.selection = Set(model.items.prefix(1).map(\.id))
         }
-        .onChange(of: model.items.map(\.id)) { _, _ in model.reconcileSelection() }
+        .onChange(of: model.items.map(\.id)) { _, _ in
+            // preparePanel resets selection on reopen. Leave hidden manager selections alone.
+            if TroveWindows.shared.quickPanel?.isVisible == true { model.reconcileSelection() }
+        }
         .onChange(of: model.searchFocusRequest) { _, _ in canPaste = Paster.shared.hasAccessibility }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             canPaste = Paster.shared.hasAccessibility
@@ -254,6 +257,7 @@ struct QuickPasteView: View {
                 if let id = model.items.first?.id { proxy.scrollTo(id, anchor: .leading) }
             }
             .onChange(of: model.items.map(\.id)) { _, _ in
+                guard TroveWindows.shared.quickPanel?.isVisible == true else { return }
                 if let id = model.current?.id { proxy.scrollTo(id) }
             }
             .onChange(of: model.searchFocusRequest) { _, _ in
