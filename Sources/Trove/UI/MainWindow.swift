@@ -99,7 +99,11 @@ final class MainViewModel: ObservableObject {
 
     func selectAll() { selection = Set(items.map(\.id)) }
 
-    var current: ClipItem? { selectedItems.first ?? items.first }
+    var current: ClipItem? {
+        let pool = items
+        let selected = selection
+        return pool.first { selected.contains($0.id) } ?? pool.first
+    }
 
     func preparePanel() {
         if let board = destination.pinboardID, store.pinboard(board) == nil { destination = .clipboard }
@@ -128,8 +132,9 @@ final class MainViewModel: ObservableObject {
     }
 
     func selectQuickItem(_ index: Int) -> Bool {
-        guard items.indices.contains(index) else { return false }
-        selection = [items[index].id]
+        let pool = items
+        guard pool.indices.contains(index) else { return false }
+        selection = [pool[index].id]
         return true
     }
 
@@ -142,7 +147,8 @@ final class MainViewModel: ObservableObject {
     func moveSelection(by delta: Int) {
         let pool = items
         guard !pool.isEmpty else { return }
-        if let current = selectedItems.first?.id, let index = pool.firstIndex(where: { $0.id == current }) {
+        let selected = selection
+        if let index = pool.firstIndex(where: { selected.contains($0.id) }) {
             let next = min(max(index + delta, 0), pool.count - 1)
             selection = [pool[next].id]
         } else {
@@ -151,9 +157,8 @@ final class MainViewModel: ObservableObject {
     }
 
     var selectedItems: [ClipItem] {
-        let pool = items
-        let chosen = pool.filter { selection.contains($0.id) }
-        return chosen.isEmpty ? [] : chosen
+        let selected = selection
+        return items.filter { selected.contains($0.id) }
     }
 
     // MARK: Actions
