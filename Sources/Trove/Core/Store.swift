@@ -180,7 +180,6 @@ final class Store: ObservableObject {
         let manifest = Manifest(pinboards: pinboards, items: items)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
             let data = try encoder.encode(manifest)
             try FileManager.default.createDirectory(at: Store.root, withIntermediateDirectories: true)
