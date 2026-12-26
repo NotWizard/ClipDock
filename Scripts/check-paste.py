@@ -32,7 +32,8 @@ final class ReceiverText: NSTextView {
     override func paste(_ sender: Any?) {
         super.paste(sender)
         count += 1
-        let receipt: [String: Any] = ["text": string, "count": count, "caret": selectedRange().location]
+        let receipt: [String: Any] = ["text": string, "count": count, "caret": selectedRange().location,
+                                      "receivedAt": ProcessInfo.processInfo.systemUptime]
         try! JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys])
             .write(to: output.appendingPathComponent("received.json"), options: .atomic)
     }
@@ -99,6 +100,7 @@ try:
     if 'PASTE CHECK OK' not in report:
         raise RuntimeError('Paste check failed; see ' + str(OUTPUT))
     receipt = json.loads((OUTPUT / 'received.json').read_text())
+    receipt.pop('receivedAt')
     assert receipt == {'text': 'left-CLIPDOCK_CARET_TEST-right', 'count': 1, 'caret': 24}, receipt
     (OUTPUT / 'results.json').write_text(json.dumps({'passed': True, 'receipt': receipt}, indent=2) + '\n')
 finally:

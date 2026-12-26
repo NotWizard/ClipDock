@@ -80,6 +80,7 @@ enum PasteChecks {
         model.selection = [chosen.id]
         let before = store.items.map(\.id)
         let queue = TroveApp.shared.stackModel
+        let submittedAt = ProcessInfo.processInfo.systemUptime
         if queueMode {
             queue.append([chosen.id])
             queue.pasteNext { windows.hideAll() }
@@ -96,6 +97,9 @@ enum PasteChecks {
         pump(0.2)
         let data = try? Data(contentsOf: receipt)
         let result = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        if let receivedAt = result?["receivedAt"] as? Double {
+            print("INFO  deliveryMilliseconds=\((receivedAt - submittedAt) * 1000)")
+        }
         check("Cmd-V reaches the receiver at its original caret", result?["text"] as? String == "left-CLIPDOCK_CARET_TEST-right")
         check("a repeated commit delivers exactly one paste", result?["count"] as? Int == 1)
         check("the panel is hidden before delivery completes", windows.quickPanel?.isVisible == false && !Paster.shared.isPasting)
