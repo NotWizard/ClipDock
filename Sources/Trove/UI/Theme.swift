@@ -200,12 +200,14 @@ private struct TransparencyGrid: View {
     var body: some View {
         Canvas { context, size in
             let base: Double = scheme == .dark ? 0.13 : 0.91
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(white: base)))
+            var checks = Path()
             for y in 0...Int(size.height / 8) {
-                for x in 0...Int(size.width / 8) {
-                    let color = Color(white: base + ((x + y).isMultiple(of: 2) ? 0 : 0.045))
-                    context.fill(Path(CGRect(x: x * 8, y: y * 8, width: 8, height: 8)), with: .color(color))
+                for x in stride(from: 1 - y % 2, through: Int(size.width / 8), by: 2) {
+                    checks.addRect(CGRect(x: x * 8, y: y * 8, width: 8, height: 8))
                 }
             }
+            context.fill(checks, with: .color(Color(white: base + 0.045)))
         }
     }
 }
