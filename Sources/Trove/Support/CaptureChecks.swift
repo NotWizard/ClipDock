@@ -52,6 +52,22 @@ enum CaptureChecks {
         check("duplicate notifications use the retained record ID", capturedIDs.count == 2 && Set(capturedIDs).count == 1 && store.items.contains { $0.id == capturedIDs[0] })
         let directories = (try? FileManager.default.contentsOfDirectory(at: Store.itemsDirectory, includingPropertiesForKeys: nil)) ?? []
         check("duplicate capture leaves no unreferenced directories", directories.count == store.items.count)
+        // Compare the single-bitmap path to the previous TIFF round trip with transparent pixels.
+        let sample = NSImage(size: NSSize(width: 24, height: 12), flipped: false) { rect in
+            NSColor.systemRed.withAlphaComponent(0.45).setFill()
+            rect.fill()
+            return true
+        }
+        for space in [NSColorSpace.sRGB, .displayP3] {
+            guard let tiff = sample.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+                  let tagged = bitmap.retagging(with: space),
+                  let bytes = tagged.representation(using: .png, properties: [:]),
+                  let input = NSImage(data: bytes), let legacy = input.tiffRepresentation,
+                  let reference = NSBitmapImageRep(data: legacy)?.representation(using: .png, properties: [:])
+            else { check("prepare color profile fixture", false); continue }
+            check("preview retains color and alpha for \(space.localizedName ?? "RGB")",
+                  ClipboardMonitor.pngData(from: input) == reference)
+        }
         print(failures == 0 ? "CAPTURE CHECK OK" : "CAPTURE FAILURES: \(failures)")
         return failures == 0 ? 0 : 1
     }

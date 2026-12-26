@@ -214,16 +214,9 @@ final class ClipboardMonitor: ObservableObject {
         }
 
         // 5. Image.
-        var imageData: Data?
-        var imagePixelSize: [Int]?
-        if let image = NSImage(pasteboard: pasteboard) {
-            if let png = ClipboardMonitor.pngData(from: image) {
-                imageData = png
-                if let rep = NSBitmapImageRep(data: png) {
-                    imagePixelSize = [rep.pixelsWide, rep.pixelsHigh]
-                }
-            }
-        }
+        let preview = NSImage(pasteboard: pasteboard).flatMap(Self.pngPreview)
+        let imageData = preview?.data
+        let imagePixelSize = preview?.size
 
         // 6. URL.
         var urlString: String?
@@ -311,11 +304,25 @@ final class ClipboardMonitor: ObservableObject {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    static func pngData(from image: NSImage) -> Data? {
-        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else {
-            return nil
+    private static func pngPreview(from image: NSImage) -> (data: Data, size: [Int])? {
+        let representations = image.representations
+        if representations.count == 1, let single = representations.first as? NSBitmapImageRep,
+           single.bitsPerSample == 8, single.value(forProperty: .frameCount) == nil,
+           let pixels = single.cgImage {
+            // A fresh rep preserves the pixel color space without forwarding input PNG gamma metadata.
+            let bitmap = NSBitmapImageRep(cgImage: pixels)
+            bitmap.size = single.size
+            if let png = bitmap.representation(using: .png, properties: [:]) {
+                return (png, [bitmap.pixelsWide, bitmap.pixelsHigh])
+            }
         }
-        return rep.representation(using: .png, properties: [:])
+        guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+              let png = bitmap.representation(using: .png, properties: [:]) else { return nil }
+        return (png, [bitmap.pixelsWide, bitmap.pixelsHigh])
+    }
+
+    static func pngData(from image: NSImage) -> Data? {
+        pngPreview(from: image)?.data
     }
 
     static func looksLikeBareURL(_ text: String) -> Bool {
