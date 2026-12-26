@@ -205,9 +205,9 @@ struct QuickPasteView: View {
                                 model.selection = [item.id]
                                 TroveWindows.shared.commitSelection()
                             }
-                            .onTapGesture {
+                            .simultaneousGesture(TapGesture().onEnded {
                                 model.toggleSelection(item.id, extending: NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty == false)
-                            }
+                            })
                             .contextMenu {
                                 ItemContextMenu(item: item, model: model, store: store,
                                                 onNewPinboard: { model.panelPinboardRequest = NewPinboardRequest(itemID: item.id) },

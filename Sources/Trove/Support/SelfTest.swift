@@ -599,6 +599,22 @@ enum SelfTest {
             let screenTop = NSScreen.screens.first!.frame.maxY
             let pointer = NSEvent.mouseLocation
             defer { CGWarpMouseCursorPosition(CGPoint(x: pointer.x, y: screenTop - pointer.y)) }
+            // Select the second card with a single mouse-up, without waiting for a possible double click.
+            let second = CGPoint(x: start.x + 256, y: screenTop - start.y)
+            for type: CGEventType in [.mouseMoved, .leftMouseDown, .leftMouseUp] {
+                let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: second, mouseButton: .left)
+                event?.setIntegerValueField(.mouseEventClickState, value: 1)
+                event?.post(tap: .cghidEventTap)
+            }
+            let clickDeadline = Date().addingTimeInterval(0.2)
+            while Date() < clickDeadline && model.selection != [fixtureIDs[1]] {
+                if let event = NSApp.nextEvent(matching: .any, until: clickDeadline, inMode: .default, dequeue: true) {
+                    NSApp.sendEvent(event)
+                }
+            }
+            check("a single click selects the card promptly without pasting", model.selection == [fixtureIDs[1]] && panel.isVisible)
+            model.selection = [fixtureIDs[0]]
+            pump()
             print("INFO drag from \(start) to \(end)")
             Thread.detachNewThread {
                 func post(_ type: CGEventType, _ point: CGPoint) {
