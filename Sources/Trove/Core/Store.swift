@@ -542,13 +542,13 @@ final class Store: ObservableObject {
         var positions = records.indices.filter { index in
             let item = records[index]
             guard item.pinboardID == board else { return false }
+            if let kind, item.kind != kind { return false }
+            if let bundleID, item.sourceBundleID != bundleID { return false }
+            if let since, item.createdAt < since { return false }
             if !tokens.isEmpty {
                 let haystack = (item.title + " " + item.searchText).lowercased()
                 guard tokens.allSatisfy({ haystack.contains($0) }) else { return false }
             }
-            if let kind, item.kind != kind { return false }
-            if let bundleID, item.sourceBundleID != bundleID { return false }
-            if let since, item.createdAt < since { return false }
             return true
         }
         if board != nil {
