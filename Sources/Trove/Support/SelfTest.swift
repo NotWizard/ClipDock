@@ -58,6 +58,23 @@ enum SelfTest {
         let zebra = store.items(in: nil, query: "zebra3", kind: nil, bundleID: nil, since: nil)
         check("token search narrows to one", zebra.count == 1, "got \(zebra.count)")
 
+        func matching(_ query: String, kind: ItemKind? = nil) -> [UUID] {
+            store.items(in: nil, query: query, kind: kind, bundleID: nil, since: nil).map(\.id)
+        }
+        let batch = matches.map(\.id)
+        check("backspace restores candidates", matching("zeb") == batch)
+        check("extending a normalized token retains only matches", matching(" ZEBRA3 ") == zebra.map(\.id))
+        check("another word narrows the current result", matching("zebra3  title") == zebra.map(\.id))
+        check("empty results have no matches on further narrowing", matching("zebra3 title42").isEmpty && matching("zebra3 title420").isEmpty)
+        check("clearing a structured filter restores omitted items", matching("z", kind: .image).count == 1 && matching("ze") == batch)
+        if let original = matches.first {
+            var item = original
+            item.title = "é 中文 🧑‍💻"
+            store.update(item)
+            check("composition can replace the previous grapheme", matching("e\u{301} 中") == [item.id] && matching("é 中文 🧑‍💻") == [item.id])
+            store.update(original)
+        }
+
         let images = store.items(in: nil, query: marker, kind: .image, bundleID: nil, since: nil)
         check("kind filter", images.count == 1 && images.first?.kind == .image, "got \(images.count)")
 

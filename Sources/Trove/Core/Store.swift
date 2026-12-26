@@ -522,6 +522,15 @@ final class Store: ObservableObject {
         let source: String?
         let since: Date?
         let oldestFirst: Bool
+
+        var needle: String { text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+
+        func narrows(_ previous: Query, to needle: String) -> Bool {
+            guard board == previous.board, kind == previous.kind, source == previous.source,
+                  since == previous.since, oldestFirst == previous.oldestFirst else { return false }
+            let prefix = previous.needle
+            return !prefix.isEmpty && needle.hasPrefix(prefix)
+        }
     }
 
     // One projection for the current list, invalidated on every mutation including rollback.
@@ -536,20 +545,29 @@ final class Store: ObservableObject {
         if let lastQuery, lastQuery.key == key {
             return lastQuery.positions.map { records[$0] }
         }
-        lastQuery = nil
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let needle = key.needle
         let tokens = needle.split(separator: " ").map(String.init)
+        func matches(_ item: ClipItem) -> Bool {
+            guard !tokens.isEmpty else { return true }
+            let haystack = (item.title + " " + item.searchText).lowercased()
+            return tokens.allSatisfy { haystack.contains($0) }
+        }
+        // Extending the normalized query can only remove matches. Keep the previous sort order.
+        if let previous = lastQuery?.key, key.narrows(previous, to: needle) {
+            var positions = lastQuery?.positions ?? []
+            lastQuery = nil
+            positions.removeAll { !matches(records[$0]) }
+            lastQuery = (key, positions)
+            return positions.map { records[$0] }
+        }
+        lastQuery = nil
         var positions = records.indices.filter { index in
             let item = records[index]
             guard item.pinboardID == board else { return false }
             if let kind, item.kind != kind { return false }
             if let bundleID, item.sourceBundleID != bundleID { return false }
             if let since, item.createdAt < since { return false }
-            if !tokens.isEmpty {
-                let haystack = (item.title + " " + item.searchText).lowercased()
-                guard tokens.allSatisfy({ haystack.contains($0) }) else { return false }
-            }
-            return true
+            return matches(item)
         }
         if board != nil {
             positions.sort { records[$0].displayOrder < records[$1].displayOrder }

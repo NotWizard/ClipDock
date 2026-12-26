@@ -139,9 +139,11 @@ final class MainViewModel: ObservableObject {
     }
 
     func reconcileSelection() {
-        selection.formIntersection(Set(items.map(\.id)))
-        if selection.isEmpty { selection = Set(items.prefix(1).map(\.id)) }
-        if let id = previewID, !items.contains(where: { $0.id == id }) { previewID = nil }
+        let pool = items
+        var visible = selection.intersection(pool.map(\.id))
+        if visible.isEmpty, let first = pool.first { visible.insert(first.id) }
+        if selection != visible { selection = visible }
+        if let id = previewID, !pool.contains(where: { $0.id == id }) { previewID = nil }
     }
 
     func moveSelection(by delta: Int) {

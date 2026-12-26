@@ -41,8 +41,9 @@ struct QuickPasteView: View {
             NewPinboardSheet(store: store, request: request) { model.selectDestination(.pinboard($0.id)) }
         }
         .onChange(of: model.query) { _, _ in
-            model.previewID = nil
-            model.selection = Set(model.items.prefix(1).map(\.id))
+            if model.previewID != nil { model.previewID = nil }
+            let initial = Set(model.items.prefix(1).map(\.id))
+            if model.selection != initial { model.selection = initial }
         }
         .onChange(of: model.items.map(\.id)) { _, _ in
             // preparePanel resets selection on reopen. Leave hidden manager selections alone.
