@@ -120,7 +120,7 @@ final class TroveWindows {
                width: max(0, screenFrame.width - 16), height: min(332, max(0, screenFrame.height - 16)))
     }
 
-    func closeQuickPaste(restoreTarget: Bool = true, completion: ((Bool) -> Void)? = nil) {
+    func closeQuickPaste(restoreTarget: Bool = true, forPaste: Bool = false, completion: ((Bool) -> Void)? = nil) {
         guard let panel = quickPanel, panel.isVisible else { completion?(true); return }
         let id = UUID()
         presentationID = id
@@ -128,10 +128,10 @@ final class TroveWindows {
         mainModel.showFilters = false
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = reduceMotion ? 0 : 0.14
+            context.duration = reduceMotion ? 0 : (forPaste ? 0.05 : 0.14)
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 0
-            if !reduceMotion { panel.animator().setFrame(panel.frame.offsetBy(dx: 0, dy: -12), display: true) }
+            if !reduceMotion && !forPaste { panel.animator().setFrame(panel.frame.offsetBy(dx: 0, dy: -12), display: true) }
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {
                 guard self?.presentationID == id else { completion?(false); return }
@@ -143,7 +143,7 @@ final class TroveWindows {
     }
 
     func hideForPaste(completion: @escaping (Bool) -> Void) {
-        closeQuickPaste(restoreTarget: false) { [self] didClose in
+        closeQuickPaste(restoreTarget: false, forPaste: true) { [self] didClose in
             if didClose { hideAll() }
             completion(didClose)
         }
