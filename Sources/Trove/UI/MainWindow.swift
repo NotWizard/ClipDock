@@ -107,15 +107,15 @@ final class MainViewModel: ObservableObject {
 
     func preparePanel() {
         if let board = destination.pinboardID, store.pinboard(board) == nil { destination = .clipboard }
-        query = ""
-        isSearching = false
-        previewID = nil
-        showFilters = false
-        feedback = nil
-        showNumberHints = false
-        plainTextMode = false
-        selection = Set(items.prefix(1).map(\.id))
-        searchFocusRequest += 1
+        if !query.isEmpty { query = "" }
+        if isSearching { isSearching = false }
+        if previewID != nil { previewID = nil }
+        if showFilters { showFilters = false }
+        if feedback != nil { feedback = nil }
+        if showNumberHints { showNumberHints = false }
+        if plainTextMode { plainTextMode = false }
+        let initial = Set(items.prefix(1).map(\.id))
+        if selection != initial { selection = initial }
     }
 
     func selectDestination(_ destination: Destination) {

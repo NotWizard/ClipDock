@@ -102,16 +102,16 @@ final class TroveWindows {
         if panel.isVisible {
             panel.setFrame(frame, display: true)
         } else {
-            panel.setFrame(reduceMotion ? frame : frame.offsetBy(dx: 0, dy: -18), display: true)
+            panel.setFrame(frame, display: false)
             panel.alphaValue = reduceMotion ? 1 : 0
         }
         panel.makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = reduceMotion ? 0 : 0.18
+            context.duration = reduceMotion ? 0 : 0.09
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().setFrame(frame, display: true)
             panel.animator().alphaValue = 1
         }
+        // Request focus once, after the panel has a visible field editor.
         mainModel.searchFocusRequest += 1
     }
 
