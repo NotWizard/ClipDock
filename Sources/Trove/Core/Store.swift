@@ -273,8 +273,7 @@ final class Store: ObservableObject {
         var newItem = item
         prepareNew(&newItem)
         items.insert(newItem, at: 0)
-        applyHistoryLimit()
-        save()
+        if !saveWithHistoryLimit() { save() }
         return (item.id, true)
     }
 
@@ -356,8 +355,7 @@ final class Store: ObservableObject {
             // unpinning removes it from any pinboard
             items[index].pinboardID = nil
         }
-        guard applyHistoryLimit() else { items = previous; return }
-        save()
+        if !saveWithHistoryLimit() { items = previous }
     }
 
     func setPinboard(_ id: UUID, to pinboardID: UUID?) {
@@ -373,8 +371,7 @@ final class Store: ObservableObject {
                 pinboards[pIndex].name = "Pinboard"
             }
         }
-        guard applyHistoryLimit() else { items = previous; return }
-        save()
+        if !saveWithHistoryLimit() { items = previous }
     }
 
     func reorder(_ id: UUID, relativeTo target: UUID, after: Bool = false) {
@@ -398,6 +395,14 @@ final class Store: ObservableObject {
         let success = removeItems(Set(removed.map(\.id)))
         if success { cleanupUnreferenced() }
         return success
+    }
+
+    private func saveWithHistoryLimit() -> Bool {
+        let before = items.count
+        guard applyHistoryLimit() else { return false }
+        // Eviction already committed this change. Keep delayed retries for stale backups and pending file cleanup.
+        if items.count != before && backupIsCurrent && !needsCleanup { return true }
+        return save()
     }
 
     @discardableResult
@@ -498,8 +503,10 @@ final class Store: ObservableObject {
             items[index].pinboardID = nil
             items[index].pinned = false
         }
-        guard applyHistoryLimit() else { items = previousItems; pinboards = previousBoards; return }
-        save()
+        if !saveWithHistoryLimit() {
+            items = previousItems
+            pinboards = previousBoards
+        }
     }
 
     func pinboard(_ id: UUID?) -> Pinboard? {
