@@ -67,6 +67,7 @@ final class TroveWindows {
         Paster.shared.rememberFrontmostTarget()
         let id = UUID()
         presentationID = id
+        TroveApp.shared.monitor.refreshForPanel()
         mainModel.preparePanel()
 
         if quickPanel == nil {

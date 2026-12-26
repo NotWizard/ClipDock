@@ -99,6 +99,18 @@ final class ClipboardMonitor: ObservableObject {
 
     // MARK: Polling
 
+    /// Pull a pending copy forward using the same privacy and deduplication path as the timer.
+    func refreshForPanel() {
+        guard let timer, !isPaused, pasteboard.changeCount != lastChangeCount else { return }
+        // Read plain text before selection is prepared. Let the run loop handle promised
+        // files and media, which can be slow to materialize while opening the window.
+        if pasteboard.types?.allSatisfy({ $0 == .string || $0.rawValue == "NSStringPboardType" }) == true {
+            poll()
+        } else {
+            timer.fireDate = Date()
+        }
+    }
+
     private func poll() {
         clearExpiredPause()
         guard !isPaused else { return }
