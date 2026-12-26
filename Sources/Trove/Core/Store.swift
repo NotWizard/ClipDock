@@ -259,7 +259,7 @@ final class Store: ObservableObject {
     func payloadData(for item: ClipItem) -> [(type: String, data: Data, index: Int)] {
         item.payloads.compactMap { payload in
             let url = Store.itemsDirectory.appendingPathComponent(payload.filename)
-            guard let data = try? Data(contentsOf: url) else { return nil }
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
             return (payload.type, data, payload.itemIndex ?? 0)
         }
     }

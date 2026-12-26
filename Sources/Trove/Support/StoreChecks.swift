@@ -20,6 +20,35 @@ enum StoreChecks {
             Store.shared.insert(item)
             return item
         }
+        if name == "payload-lifetime" {
+            let store = Store.shared
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            let bytes = Data(repeating: 0x5a, count: 2 * 1024 * 1024)
+            let type = NSPasteboard.PasteboardType("public.data")
+            var item = ClipItem()
+            item.checksum = UUID().uuidString
+            item.payloads = store.storePayloads(for: item.id, captured: [(type.rawValue, bytes, 0)])
+            store.insert(item)
+            let retained = store.payloadData(for: item).first?.data
+            let provider = Paster.shared.itemProvider(for: item)
+            check("large clipboard representation is writable", Paster.shared.write(items: [item], store: store, pasteboard: board, promote: false))
+            let directory = Store.itemsDirectory.appendingPathComponent(item.id.uuidString)
+            check("deleting the card unlinks its payload", store.delete(ids: [item.id]) && !FileManager.default.fileExists(atPath: directory.path))
+            check("retained bytes survive deletion", retained == bytes)
+            check("pasteboard representation survives deletion", board.data(forType: type) == bytes)
+            var exported: Data?
+            provider.loadDataRepresentation(forTypeIdentifier: type.rawValue) { data, _ in
+                DispatchQueue.main.async { exported = data }
+            }
+            let deadline = Date().addingTimeInterval(2)
+            while exported == nil && Date() < deadline {
+                RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02))
+            }
+            check("delayed drag export survives deletion", exported == bytes)
+            print(failures == 0 ? "STORAGE CHECK OK" : "STORAGE FAILURES: \(failures)")
+            return failures == 0 ? 0 : 1
+        }
         if name == "pinboard-create" {
             let fm = FileManager.default
             let store = Store.shared
