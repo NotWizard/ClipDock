@@ -311,6 +311,13 @@ struct QuickPasteView: View {
     private func receiveDrop(_ providers: [NSItemProvider], board: UUID? = nil, before target: UUID? = nil, after: Bool = false) -> Bool {
         guard board != nil || (target != nil && model.destination.pinboardID != nil) else { return false }
         guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(Paster.itemIdentifier) }) else { return false }
+        // SwiftUI may defer the provider callback until the drag animation finishes.
+        if let board, providers.count == 1, store.pinboard(board) != nil,
+           let id = Paster.draggedItemID(in: NSPasteboard(name: .drag)),
+           store.items.contains(where: { $0.id == id }) {
+            store.setPinboard(id, to: board)
+            return true
+        }
         provider.loadDataRepresentation(forTypeIdentifier: Paster.itemIdentifier) { data, _ in
             guard let data, let text = String(data: data, encoding: .utf8), let id = UUID(uuidString: text) else { return }
             Task { @MainActor in

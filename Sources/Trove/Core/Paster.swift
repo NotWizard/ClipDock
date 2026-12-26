@@ -107,6 +107,14 @@ final class Paster {
         return true
     }
 
+    /// Read only the private identity of a single item, while the drop session is active.
+    static func draggedItemID(in pasteboard: NSPasteboard) -> UUID? {
+        guard let items = pasteboard.pasteboardItems, items.count == 1,
+              let data = items[0].data(forType: NSPasteboard.PasteboardType(itemIdentifier)),
+              data.count == 36, let text = String(data: data, encoding: .utf8) else { return nil }
+        return UUID(uuidString: text)
+    }
+
     /// Native data goes to other apps; the private identifier only travels inside Trove.
     func itemProvider(for item: ClipItem) -> NSItemProvider {
         // ponytail: SwiftUI exposes one drag provider; a native dragging session is needed for multiple file icons.

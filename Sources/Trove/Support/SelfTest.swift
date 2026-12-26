@@ -359,6 +359,24 @@ enum SelfTest {
                 }
                 check("external drag exports content rather than UUID", exported == edited)
                 check("internal drag has a separate private identifier", provider.hasItemConformingToTypeIdentifier(Paster.itemIdentifier))
+                let type = NSPasteboard.PasteboardType(Paster.itemIdentifier)
+                pb.clearContents()
+                pb.setString(textID.uuidString, forType: .string)
+                check("public text cannot identify a dragged card", Paster.draggedItemID(in: pb) == nil)
+                pb.clearContents()
+                pb.setData(Data("invalid".utf8), forType: type)
+                check("invalid drag identity requires provider fallback", Paster.draggedItemID(in: pb) == nil)
+                pb.clearContents()
+                pb.setData(Data(textID.uuidString.utf8), forType: type)
+                check("single internal drag resolves its original card", Paster.draggedItemID(in: pb) == textID)
+                pb.clearContents()
+                let group = [textID, UUID()].map { id in
+                    let entry = NSPasteboardItem()
+                    entry.setData(Data(id.uuidString.utf8), forType: type)
+                    return entry
+                }
+                pb.writeObjects(group)
+                check("multi-item drag keeps the provider path", Paster.draggedItemID(in: pb) == nil)
             }
         }
 
