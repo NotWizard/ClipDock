@@ -57,8 +57,8 @@ final class MainViewModel: ObservableObject {
     }
 
     var items: [ClipItem] {
-        let base = store.items(in: destination.pinboardID, query: query, kind: kindFilter, bundleID: appFilter, since: dateFilter)
-        return sort == .newest && destination.pinboardID == nil ? base : (sort == .oldest ? base.reversed() : base)
+        store.items(in: destination.pinboardID, query: query, kind: kindFilter,
+                    bundleID: appFilter, since: dateFilter, oldestFirst: sort == .oldest)
     }
 
     var title: String {

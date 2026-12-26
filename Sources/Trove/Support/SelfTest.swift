@@ -228,6 +228,26 @@ enum SelfTest {
         check("empty search clears stale selection", model.current == nil && model.selection.isEmpty)
         model.query = ""
 
+        // A list can be read again before SwiftUI has handled any Store notification.
+        if var edited = model.items.first {
+            let original = edited
+            model.query = "updated-index-\(marker)"
+            let before = model.items
+            edited.searchText = model.query
+            store.update(edited)
+            check("same-ID edits invalidate cached search results immediately",
+                  before.isEmpty && model.items.map(\.id) == [edited.id])
+            model.appFilter = "missing-source-\(marker)"
+            check("source change invalidates the current projection", model.items.isEmpty)
+            model.clearFilters()
+            store.update(original)
+            check("clearing a filter and restoring text leaves no stale match", model.items.isEmpty)
+            model.query = ""
+            model.sort = .oldest
+            check("oldest-first reverses the complete visible order", model.items.map(\.id) == Array(firstIDs.reversed()))
+            model.sort = .newest
+        }
+
         let orderedIDs = Array(created.prefix(3))
         for id in orderedIDs { store.setPinboard(id, to: board.id) }
         if orderedIDs.count == 3 {
@@ -811,30 +831,24 @@ enum SelfTest {
                 if let field = view as? NSTextField, field.isEditable { return field }
                 return view.subviews.lazy.compactMap { nameField(in: $0) }.first
             }
-            func createButton(in view: NSView?) -> NSButton? {
-                guard let view else { return nil }
-                if let button = view as? NSButton,
-                   button.keyEquivalent == "\r" || button.accessibilityLabel() == "创建" || button.title == "创建" { return button }
-                return view.subviews.lazy.compactMap { createButton(in: $0) }.first
-            }
             if let field = nameField(in: sheet.contentView), sheet.makeFirstResponder(field),
                let editor = field.currentEditor() as? NSTextView {
                 editor.insertText("Native card pinboard", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
                 pump()
-                if let button = createButton(in: sheet.contentView), button.isEnabled {
-                    let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
-                    let now = ProcessInfo.processInfo.systemUptime
-                    func mouse(_ type: NSEvent.EventType, at time: TimeInterval) -> NSEvent {
-                        NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: time,
-                                           windowNumber: sheet.windowNumber, context: nil, eventNumber: 1,
-                                           clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
-                    }
-                    NSApp.postEvent(mouse(.leftMouseUp, at: now + 0.01), atStart: true)
-                    sheet.sendEvent(mouse(.leftMouseDown, at: now))
-                    if let up = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) {
-                        sheet.sendEvent(up)
-                    }
-                } else { print("INFO create button missing or disabled") }
+                // SwiftUI can draw the default action without exposing an NSButton.
+                // Click the trailing action in the fixed 18-point inset, in window coordinates.
+                let point = NSPoint(x: sheet.contentLayoutRect.maxX - 44, y: sheet.contentLayoutRect.minY + 30)
+                let now = ProcessInfo.processInfo.systemUptime
+                func mouse(_ type: NSEvent.EventType, at time: TimeInterval) -> NSEvent {
+                    NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: time,
+                                       windowNumber: sheet.windowNumber, context: nil, eventNumber: 1,
+                                       clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+                }
+                NSApp.postEvent(mouse(.leftMouseUp, at: now + 0.01), atStart: true)
+                sheet.sendEvent(mouse(.leftMouseDown, at: now))
+                if let up = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) {
+                    sheet.sendEvent(up)
+                }
                 pump(0.5)
             }
             let created = store.pinboards.first { $0.name == "Native card pinboard" }

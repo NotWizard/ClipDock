@@ -26,7 +26,9 @@ final class Store: ObservableObject {
 
     // MARK: State
 
-    @Published private(set) var items: [ClipItem] = []
+    @Published private(set) var items: [ClipItem] = [] {
+        didSet { lastQuery = nil }
+    }
     @Published private(set) var pinboards: [Pinboard] = []
     @Published var lastCopiedID: UUID?
     @Published private(set) var isReadOnly = false
@@ -507,31 +509,50 @@ final class Store: ObservableObject {
 
     // MARK: Queries
 
+    private struct Query: Equatable {
+        let board: UUID?
+        let text: String
+        let kind: ItemKind?
+        let source: String?
+        let since: Date?
+        let oldestFirst: Bool
+    }
+
+    // One projection for the current list, invalidated on every mutation including rollback.
+    private var lastQuery: (key: Query, positions: [Int])?
+
     /// Items for a destination. `nil` destination == clipboard history.
-    func items(in board: UUID?, query: String, kind: ItemKind?, bundleID: String?, since: Date?) -> [ClipItem] {
-        var pool = items.filter { item in
-            if let board {
-                return item.pinboardID == board
-            }
-            return item.pinboardID == nil
+    func items(in board: UUID?, query: String, kind: ItemKind?, bundleID: String?, since: Date?,
+               oldestFirst: Bool = false) -> [ClipItem] {
+        let key = Query(board: board, text: query, kind: kind, source: bundleID,
+                        since: since, oldestFirst: oldestFirst)
+        let records = items
+        if let lastQuery, lastQuery.key == key {
+            return lastQuery.positions.map { records[$0] }
         }
-
+        lastQuery = nil
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if !needle.isEmpty {
-            let tokens = needle.split(separator: " ").map(String.init)
-            pool = pool.filter { item in
+        let tokens = needle.split(separator: " ").map(String.init)
+        var positions = records.indices.filter { index in
+            let item = records[index]
+            guard item.pinboardID == board else { return false }
+            if !tokens.isEmpty {
                 let haystack = (item.title + " " + item.searchText).lowercased()
-                return tokens.allSatisfy { haystack.contains($0) }
+                guard tokens.allSatisfy({ haystack.contains($0) }) else { return false }
             }
+            if let kind, item.kind != kind { return false }
+            if let bundleID, item.sourceBundleID != bundleID { return false }
+            if let since, item.createdAt < since { return false }
+            return true
         }
-        if let kind { pool = pool.filter { $0.kind == kind } }
-        if let bundleID { pool = pool.filter { $0.sourceBundleID == bundleID } }
-        if let since { pool = pool.filter { $0.createdAt >= since } }
-
         if board != nil {
-            return pool.sorted { $0.displayOrder < $1.displayOrder }
+            positions.sort { records[$0].displayOrder < records[$1].displayOrder }
+        } else {
+            positions.sort { records[$0].createdAt > records[$1].createdAt }
         }
-        return pool.sorted { $0.createdAt > $1.createdAt }
+        if oldestFirst { positions.reverse() }
+        lastQuery = (key, positions)
+        return positions.map { records[$0] }
     }
 
     var totalCount: Int { items.count }
